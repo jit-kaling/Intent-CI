@@ -11,17 +11,28 @@ Public CI infrastructure for the private Intent programming-language repository.
 
 ## Current status
 
-- [x] Public repository created.
-- [x] Ubuntu hosted-runner probe passed.
-- [x] Windows hosted-runner probe passed.
-- [x] Manual private-source checkout workflow added.
-- [x] Checkout uses a repository-scoped, read-only GitHub App token.
-- [ ] Register and install the GitHub App.
-- [ ] Configure the App Client ID variable and private-key secret.
-- [ ] Run the private-source checkout test.
-- [ ] Add the full compiler, standard-library, Native / LLVM, Windows, and A01 test jobs.
+- [x] Public repository created; the private `Intent` repository remains private.
+- [x] Ubuntu and Windows hosted-runner probes passed.
+- [x] GitHub App installed with access restricted to `jit-kaling/Intent`.
+- [x] Private source checkout succeeded on Ubuntu and Windows using a short-lived, read-only installation token.
+- [x] Full validation workflow added: Linux compiler / IntentStd / LLVM / IDE, Windows Native / LLVM PE, and A01 Stage 0.
+- [ ] Review and resolve any failures from the first full validation run.
 
-Probe run: https://github.com/jit-kaling/Intent-CI/actions/runs/49001946860
+Private checkout verification: https://github.com/jit-kaling/Intent-CI/actions/runs/49008823937
+
+Full validation: https://github.com/jit-kaling/Intent-CI/actions/runs/49009356268
+
+## Running CI
+
+Open [Intent Full Validation](https://github.com/jit-kaling/Intent-CI/actions/workflows/full-validation.yml), choose **Run workflow**, and enter the private Intent branch, tag, or commit. The default is `develop`.
+
+The workflow runs three independent jobs:
+
+- **Linux full:** Go compiler tests, IntentStd Native tests, LLVM Iterable / Graph / Tree tests, Windows cross-build checks, IDE web tests, documentation guards, architecture guard, and runtime synchronization.
+- **Windows compiler:** Native / LLVM PE execution, Windows-target compiler tests, platform-independent Go tests, static analysis, and architecture guard.
+- **A01 Stage 0:** host compiler tests and the self-hosting regression smoke suite.
+
+The workflow is manual-only for arbitrary source refs. A push to `main` that changes this workflow file also runs the validation suite. Public pull requests do not receive the private-source credential.
 
 ## One-time GitHub App authorization
 
@@ -88,15 +99,3 @@ The workflow uses `actions/create-github-app-token@v3`, scopes the installation 
 - Do not execute code from untrusted public pull requests in a job that has access to the private-source credential.
 - Only trusted maintainers should be able to modify or dispatch secret-bearing workflows.
 - Review workflow changes before running the private-source checkout workflow.
-
-## Planned validation
-
-After private checkout is verified, migrate the existing test commands from the private repository's workflows:
-
-- Compiler: `go test ./internal/compiler -count=1`, `go test ./... -count=1`, `go vet ./...`.
-- Architecture and documentation guards.
-- IntentStd Native tests and LLVM Iterable / Graph / Tree tests.
-- Windows x64 Native / LLVM PE tests and Windows-target cross-builds.
-- A01 Stage 0 self-hosting smoke test.
-
-The source repository's current workflow files remain authoritative for exact commands. Do not claim a test passed until a runner-backed job has executed it successfully.
