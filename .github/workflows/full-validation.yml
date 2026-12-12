@@ -1,0 +1,273 @@
+name: Intent Full Validation
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - .github/workflows/full-validation.yml
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Private Intent branch, tag, or commit to validate
+        required: true
+        default: develop
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: intent-full-validation-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  linux-full:
+    name: Linux compiler, IntentStd, LLVM, and IDE tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    steps:
+      - name: Create short-lived read-only token
+        id: app-token
+        uses: actions/create-github-app-token@v3
+        with:
+          client-id: ${{ vars.INTENT_CI_APP_CLIENT_ID }}
+          private-key: ${{ secrets.INTENT_CI_APP_PRIVATE_KEY }}
+          owner: jit-kaling
+          repositories: Intent
+          permission-contents: read
+
+      - name: Check out private Intent source
+        uses: actions/checkout@v7
+        with:
+          repository: jit-kaling/Intent
+          ref: ${{ inputs.ref || 'develop' }}
+          token: ${{ steps.app-token.outputs.token }}
+          persist-credentials: false
+          path: intent-source
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: intent-source/go.mod
+          cache: false
+
+      - name: Install LLVM toolchain
+        working-directory: intent-source
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang lld llvm file
+
+      - name: Check environment
+        working-directory: intent-source
+        run: |
+          go version
+          clang --version
+          lld-link --version
+          node --version
+          python3 --version
+
+      - name: Verify embedded standard-library sources
+        working-directory: intent-source
+        run: |
+          go run ./tools/stdlib-embed-sync
+          git diff --exit-code -- internal/stdlib/embedded/intentstd-0.1
+
+      - name: Compiler unit tests
+        working-directory: intent-source
+        run: go test ./internal/compiler -count=1
+
+      - name: Full Go project tests
+        working-directory: intent-source
+        run: go test ./... -count=1 -timeout=240s
+
+      - name: Static analysis
+        working-directory: intent-source
+        run: go vet ./...
+
+      - name: Architecture guard
+        working-directory: intent-source
+        run: go run ./tools/architectureguard
+
+      - name: Engineering documentation
+        working-directory: intent-source
+        run: python3 tools/check-engineering-docs.py
+
+      - name: Generated documentation
+        working-directory: intent-source
+        run: python3 tools/generate-docs.py --check
+
+      - name: Build Intent CLI
+        working-directory: intent-source
+        run: |
+          mkdir -p .ci
+          go build -trimpath -o ./.ci/intent ./cmd/intent
+
+      - name: Run IntentStd native tests
+        working-directory: intent-source
+        run: ./.ci/intent test -backend native stdlib/intentstd-0.1/tests/native
+
+      - name: Run Iterable and collection tests with LLVM
+        working-directory: intent-source
+        run: ./.ci/intent test -backend llvm -filter Iterable stdlib/intentstd-0.1/tests/native
+
+      - name: Cross-build Iterable tests for Windows with LLVM
+        working-directory: intent-source
+        run: ./.ci/intent test -backend llvm -build-only -target windows-amd64 -filter Iterable stdlib/intentstd-0.1/tests/native
+
+      - name: Run GraphTreeTest with LLVM
+        working-directory: intent-source
+        run: ./.ci/intent test -backend llvm -filter GraphTreeTest stdlib/intentstd-0.1/tests/native
+
+      - name: Cross-build GraphTreeTest for Windows with LLVM
+        working-directory: intent-source
+        run: ./.ci/intent test -backend llvm -build-only -target windows-amd64 -filter GraphTreeTest stdlib/intentstd-0.1/tests/native
+
+      - name: Run GraphTreeDeclarationTest with LLVM
+        working-directory: intent-source
+        run: ./.ci/intent test -backend llvm -filter GraphTreeDeclarationTest stdlib/intentstd-0.1/tests/native
+
+      - name: Cross-build GraphTreeDeclarationTest for Windows with LLVM
+        working-directory: intent-source
+        run: ./.ci/intent test -backend llvm -build-only -target windows-amd64 -filter GraphTreeDeclarationTest stdlib/intentstd-0.1/tests/native
+
+      - name: Run IDE web tests
+        working-directory: intent-source
+        run: node --test tests/*.test.cjs
+
+      - name: Check Runtime source and embedded objects
+        working-directory: intent-source
+        run: go run ./tools/runtime-sync -check
+
+  windows-compiler:
+    name: Windows Native and LLVM PE tests
+    runs-on: windows-latest
+    timeout-minutes: 55
+    steps:
+      - name: Create short-lived read-only token
+        id: app-token
+        uses: actions/create-github-app-token@v3
+        with:
+          client-id: ${{ vars.INTENT_CI_APP_CLIENT_ID }}
+          private-key: ${{ secrets.INTENT_CI_APP_PRIVATE_KEY }}
+          owner: jit-kaling
+          repositories: Intent
+          permission-contents: read
+
+      - name: Check out private Intent source
+        uses: actions/checkout@v7
+        with:
+          repository: jit-kaling/Intent
+          ref: ${{ inputs.ref || 'develop' }}
+          token: ${{ steps.app-token.outputs.token }}
+          persist-credentials: false
+          path: intent-source
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: intent-source/go.mod
+          cache: false
+
+      - name: Install LLVM
+        shell: pwsh
+        run: |
+          choco install llvm --yes --no-progress
+          $llvmBin = Join-Path $env:ProgramFiles "LLVM\bin"
+          if (-not (Test-Path $llvmBin)) {
+            throw "LLVM installation directory not found: $llvmBin"
+          }
+          Add-Content -Path $env:GITHUB_PATH -Value $llvmBin
+
+      - name: Check environment
+        shell: pwsh
+        working-directory: intent-source
+        run: |
+          go version
+          clang --version
+          lld-link --version
+
+      - name: Windows Native and LLVM PE execution
+        working-directory: intent-source
+        run: go test ./internal/compiler -run "^(TestCompileLLVMWindowsExecutableLinksRuntimeAndProducesPE|TestNativeWindowsExecutableRuns)$" -count=1 -v
+
+      - name: Windows-target compiler tests
+        working-directory: intent-source
+        run: go test ./internal/compiler -run "^(TestNativeBackendGlobalAndExceptionPELink|TestWindowsDivisionFailureRuntimeLinks|TestWindowsClassDescriptorAndMutableFieldCodegen|TestWindowsMethodsAndStackArgumentCodegen|TestHostAPIsWindowsCrossBuild|TestEmitLLVMIRWindowsClassAndArrayCOFFCanBeCompiledByClang|TestLLVMExceptionPropagationCatchAndConversion|TestLLVMConditionalThrowAndUnhandledPropagation|TestWindowsGlobalExceptionFallbackRunsBothBackends|TestPE|TestCheckModuleWithoutEntry)$" -count=1 -v
+
+      - name: Platform-independent project tests
+        shell: pwsh
+        working-directory: intent-source
+        run: |
+          $packages = go list ./... | Where-Object { $_ -ne "intentnative/internal/compiler" }
+          if ($LASTEXITCODE -ne 0) {
+            exit $LASTEXITCODE
+          }
+          if (-not $packages) {
+            throw "No platform-independent Go packages were selected."
+          }
+          go test $packages -count=1
+
+      - name: Static analysis
+        working-directory: intent-source
+        run: go vet -unsafeptr=false ./...
+
+      - name: Architecture guard
+        working-directory: intent-source
+        run: go run ./tools/architectureguard
+
+  a01-stage0:
+    name: A01 self-hosting Stage 0 regression
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - name: Create short-lived read-only token
+        id: app-token
+        uses: actions/create-github-app-token@v3
+        with:
+          client-id: ${{ vars.INTENT_CI_APP_CLIENT_ID }}
+          private-key: ${{ secrets.INTENT_CI_APP_PRIVATE_KEY }}
+          owner: jit-kaling
+          repositories: Intent
+          permission-contents: read
+
+      - name: Check out private Intent source
+        uses: actions/checkout@v7
+        with:
+          repository: jit-kaling/Intent
+          ref: ${{ inputs.ref || 'develop' }}
+          token: ${{ steps.app-token.outputs.token }}
+          persist-credentials: false
+          path: intent-source
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: intent-source/go.mod
+          cache: false
+
+      - name: Install LLVM toolchain
+        working-directory: intent-source
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang lld file
+
+      - name: Test host compiler
+        working-directory: intent-source
+        run: go test ./... -count=1 -timeout=150s
+
+      - name: Vet host compiler
+        working-directory: intent-source
+        run: go vet ./...
+
+      - name: Check architecture boundaries
+        working-directory: intent-source
+        run: go run ./tools/architectureguard
+
+      - name: Build host CLI
+        working-directory: intent-source
+        run: go build -trimpath -o "$RUNNER_TEMP/intent" ./cmd/intent
+
+      - name: Run A01 Stage 0 regression suite
+        working-directory: intent-source
+        run: bash experiments/A01/Project/tests/stage0-smoke.sh "$RUNNER_TEMP/intent" "$GITHUB_WORKSPACE/intent-source"
