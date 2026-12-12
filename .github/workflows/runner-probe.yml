@@ -1,0 +1,27 @@
+name: Hosted Runner Probe
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  probe:
+    name: ${{ matrix.os }} runner probe
+    strategy:
+      fail-fast: false
+      matrix:
+        os:
+          - ubuntu-latest
+          - windows-latest
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 5
+    steps:
+      - name: Confirm hosted runner allocation
+        run: |
+          echo "RUNNER_ASSIGNED"
+          echo "Runner OS: ${{ runner.os }}"
+          echo "Runner name: ${{ runner.name }}"
