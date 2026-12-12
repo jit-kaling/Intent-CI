@@ -1,0 +1,37 @@
+name: Private Intent Source Access
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Intent branch, tag, or commit to check out
+        required: true
+        default: develop
+        type: string
+
+permissions: {}
+
+jobs:
+  checkout-private-source:
+    name: Checkout Intent on ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os:
+          - ubuntu-latest
+          - windows-latest
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - name: Check out private Intent source
+        uses: actions/checkout@v4
+        with:
+          repository: jit-kaling/Intent
+          ref: ${{ inputs.ref }}
+          ssh-key: ${{ secrets.INTENT_READONLY_SSH_KEY }}
+          persist-credentials: false
+          path: intent-source
+      - name: Verify checkout without printing source
+        run: |
+          git -C intent-source rev-parse --verify HEAD
+          echo "PRIVATE_SOURCE_CHECKOUT_OK"
