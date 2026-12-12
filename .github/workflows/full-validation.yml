@@ -1,4 +1,5 @@
 name: Intent Full Validation
+run-name: Intent CI · ${{ inputs.source_branch || inputs.ref || 'develop' }} · ${{ inputs.source_event || 'manual' }}
 
 on:
   push:
@@ -9,16 +10,28 @@ on:
   workflow_dispatch:
     inputs:
       ref:
-        description: Private Intent branch, tag, or commit to validate
+        description: Private Intent branch, tag, or commit SHA to validate
         required: true
         default: develop
+        type: string
+      source_branch:
+        description: Original Intent branch name (for traceability)
+        required: false
+        type: string
+      source_event:
+        description: Triggering Intent event (push or pull_request)
+        required: false
+        type: string
+      pr_number:
+        description: Source pull request number, if applicable
+        required: false
         type: string
 
 permissions:
   contents: read
 
 concurrency:
-  group: intent-full-validation-${{ github.ref }}
+  group: intent-full-validation-${{ inputs.ref || github.ref }}
   cancel-in-progress: true
 
 jobs:
