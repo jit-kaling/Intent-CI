@@ -17,6 +17,10 @@ Public CI infrastructure for the private Intent programming-language repository.
 - [x] Private source checkout succeeded on Ubuntu and Windows using a short-lived, read-only installation token.
 - [x] Full validation workflow added: Linux compiler / IntentStd / LLVM / IDE, Windows Native / LLVM PE, and A01 Stage 0.
 - [x] First full validation passed on Linux, Windows, and A01 Stage 0.
+- [x] Automatic dispatcher workflow added to Intent main/develop and active work/a01 branches.
+- [ ] Create and install the separate Intent-CI Dispatcher App.
+- [ ] Add dispatcher Client ID and private key to Intent Actions.
+- [ ] Verify an automatic dispatch from Intent to Intent-CI.
 
 Private checkout verification: https://github.com/jit-kaling/Intent-CI/actions/runs/49008823937
 
@@ -33,6 +37,54 @@ The workflow runs three independent jobs:
 - **A01 Stage 0:** host compiler tests and the self-hosting regression smoke suite.
 
 The workflow is manual-only for arbitrary source refs. A push to `main` that changes this workflow file also runs the validation suite. Public pull requests do not receive the private-source credential.
+
+## Automatic cross-repository dispatch
+
+The private `Intent` repository now contains `.github/workflows/dispatch-intent-ci.yml` on `main`, `develop`, the active `work/*` branches, and the current `a01/*` branch.
+
+It dispatches the exact source commit SHA to `full-validation.yml` in this public repository:
+
+- Pushes to `main`, `develop`, `work/**`, and `a01/**`.
+- Pull requests targeting `main` or `develop` (opened, reopened, marked ready, and updated).
+- Same-repository pull requests only; fork pull requests are skipped because they do not receive the dispatcher credential.
+- Pull request dispatch uses `pull_request_target`, but the workflow never checks out or executes pull-request code. It only reads the event's branch, PR number, and head SHA before dispatching the validation workflow.
+
+A separate GitHub App is required so the existing read-only source-reader App does not gain workflow-write permissions.
+
+### 1. Register the dispatcher GitHub App
+
+Create a second GitHub App named `Intent-CI Dispatcher`:
+
+- Homepage URL: `https://github.com/jit-kaling/Intent-CI`
+- Webhook: disabled
+- Repository permissions:
+  - Actions: **Read and write**
+  - All other permissions: **No access** (Metadata read is required/default)
+- Installation target: **Only on this account**
+
+### 2. Install it on Intent-CI only
+
+Install the dispatcher App on `jit-kaling` and choose **Only select repositories**. Select only `Intent-CI`; do not select the private `Intent` repository.
+
+### 3. Store its credentials in the private Intent repository
+
+Open [Intent Actions Variables](https://github.com/jit-kaling/Intent/settings/variables/actions) and add:
+
+- Variable: `INTENT_CI_DISPATCH_APP_CLIENT_ID`
+- Value: the dispatcher App's Client ID
+
+Open [Intent Actions Secrets](https://github.com/jit-kaling/Intent/settings/secrets/actions) and add:
+
+- Secret: `INTENT_CI_DISPATCH_APP_PRIVATE_KEY`
+- Value: the complete contents of the dispatcher App's PEM private-key file
+
+The dispatcher App is installed only on `Intent-CI` and cannot read or modify the private source repository. Its short-lived token is restricted to `Intent-CI` and Actions: write. The existing source-reader App remains restricted to reading `Intent`.
+
+### 4. Verify the first dispatch
+
+After configuring the variable and secret, open [Dispatch Intent-CI](https://github.com/jit-kaling/Intent/actions/workflows/dispatch-intent-ci.yml), select the `main` branch, and run it with ref `develop`.
+
+Then verify that a new `Intent Full Validation` run appears in this repository and checks out the requested Intent commit SHA.
 
 ## One-time GitHub App authorization
 
