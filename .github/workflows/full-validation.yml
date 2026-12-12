@@ -1,12 +1,7 @@
 name: Intent Full Validation
-run-name: Intent CI · ${{ inputs.source_branch || inputs.ref || 'develop' }} · ${{ inputs.source_event || 'manual' }}
+run-name: Intent validation · ${{ inputs.ref || 'develop' }}
 
 on:
-  push:
-    branches:
-      - main
-    paths:
-      - .github/workflows/full-validation.yml
   workflow_dispatch:
     inputs:
       ref:
@@ -14,28 +9,16 @@ on:
         required: true
         default: develop
         type: string
-      source_branch:
-        description: Original Intent branch name (for traceability)
-        required: false
-        type: string
-      source_event:
-        description: Triggering Intent event (push or pull_request)
-        required: false
-        type: string
-      pr_number:
-        description: Source pull request number, if applicable
-        required: false
-        type: string
 
-permissions:
-  contents: read
+permissions: {}
 
 concurrency:
-  group: intent-full-validation-${{ inputs.ref || github.ref }}
-  cancel-in-progress: true
+  group: intent-full-validation-${{ inputs.ref }}
+  cancel-in-progress: false
 
 jobs:
   linux-full:
+    if: github.ref == 'refs/heads/main'
     name: Linux compiler, IntentStd, LLVM, and IDE tests
     runs-on: ubuntu-latest
     timeout-minutes: 55
@@ -54,7 +37,7 @@ jobs:
         uses: actions/checkout@v7
         with:
           repository: jit-kaling/Intent
-          ref: ${{ inputs.ref || 'develop' }}
+          ref: ${{ inputs.ref }}
           token: ${{ steps.app-token.outputs.token }}
           persist-credentials: false
           path: intent-source
@@ -82,77 +65,280 @@ jobs:
 
       - name: Verify embedded standard-library sources
         working-directory: intent-source
+        shell: bash
         run: |
+          set +e
+          bash -e -o pipefail >/dev/null 2>&1 <<'INTENT_CI_PRIVATE_COMMAND'
           go run ./tools/stdlib-embed-sync
           git diff --exit-code -- internal/stdlib/embedded/intentstd-0.1
+          INTENT_CI_PRIVATE_COMMAND
+          status=$?
+          set -e
+          if [ "$status" -ne 0 ]; then
+            echo '::error::Private validation failed; raw output withheld.'
+            exit 1
+          fi
+          echo 'PASS'
 
       - name: Compiler unit tests
         working-directory: intent-source
-        run: go test ./internal/compiler -count=1
+        shell: bash
+        run: |
+          set +e
+          bash -e -o pipefail >/dev/null 2>&1 <<'INTENT_CI_PRIVATE_COMMAND'
+          go test ./internal/compiler -count=1
+          INTENT_CI_PRIVATE_COMMAND
+          status=$?
+          set -e
+          if [ "$status" -ne 0 ]; then
+            echo '::error::Private validation failed; raw output withheld.'
+            exit 1
+          fi
+          echo 'PASS'
 
       - name: Full Go project tests
         working-directory: intent-source
-        run: go test ./... -count=1 -timeout=240s
+        shell: bash
+        run: |
+          set +e
+          bash -e -o pipefail >/dev/null 2>&1 <<'INTENT_CI_PRIVATE_COMMAND'
+          go test ./... -count=1 -timeout=240s
+          INTENT_CI_PRIVATE_COMMAND
+          status=$?
+          set -e
+          if [ "$status" -ne 0 ]; then
+            echo '::error::Private validation failed; raw output withheld.'
+            exit 1
+          fi
+          echo 'PASS'
 
       - name: Static analysis
         working-directory: intent-source
-        run: go vet ./...
+        shell: bash
+        run: |
+          set +e
+          bash -e -o pipefail >/dev/null 2>&1 <<'INTENT_CI_PRIVATE_COMMAND'
+          go vet ./...
+          INTENT_CI_PRIVATE_COMMAND
+          status=$?
+          set -e
+          if [ "$status" -ne 0 ]; then
+            echo '::error::Private validation failed; raw output withheld.'
+            exit 1
+          fi
+          echo 'PASS'
 
       - name: Architecture guard
         working-directory: intent-source
-        run: go run ./tools/architectureguard
+        shell: bash
+        run: |
+          set +e
+          bash -e -o pipefail >/dev/null 2>&1 <<'INTENT_CI_PRIVATE_COMMAND'
+          go run ./tools/architectureguard
+          INTENT_CI_PRIVATE_COMMAND
+          status=$?
+          set -e
+          if [ "$status" -ne 0 ]; then
+            echo '::error::Private validation failed; raw output withheld.'
+            exit 1
+          fi
+          echo 'PASS'
 
       - name: Engineering documentation
         working-directory: intent-source
-        run: python3 tools/check-engineering-docs.py
+        shell: bash
+        run: |
+          set +e
+          bash -e -o pipefail >/dev/null 2>&1 <<'INTENT_CI_PRIVATE_COMMAND'
+          python3 tools/check-engineering-docs.py
+          INTENT_CI_PRIVATE_COMMAND
+          status=$?
+          set -e
+          if [ "$status" -ne 0 ]; then
+            echo '::error::Private validation failed; raw output withheld.'
+            exit 1
+          fi
+          echo 'PASS'
 
       - name: Generated documentation
         working-directory: intent-source
-        run: python3 tools/generate-docs.py --check
+        shell: bash
+        run: |
+          set +e
+          bash -e -o pipefail >/dev/null 2>&1 <<'INTENT_CI_PRIVATE_COMMAND'
+          python3 tools/generate-docs.py --check
+          INTENT_CI_PRIVATE_COMMAND
+          status=$?
+          set -e
+          if [ "$status" -ne 0 ]; then
+            echo '::error::Private validation failed; raw output withheld.'
+            exit 1
+          fi
+          echo 'PASS'
 
       - name: Build Intent CLI
         working-directory: intent-source
+        shell: bash
         run: |
+          set +e
+          bash -e -o pipefail >/dev/null 2>&1 <<'INTENT_CI_PRIVATE_COMMAND'
           mkdir -p .ci
           go build -trimpath -o ./.ci/intent ./cmd/intent
+          INTENT_CI_PRIVATE_COMMAND
+          status=$?
+          set -e
+          if [ "$status" -ne 0 ]; then
+            echo '::error::Private validation failed; raw output withheld.'
+            exit 1
+          fi
+          echo 'PASS'
 
       - name: Run IntentStd native tests
         working-directory: intent-source
-        run: ./.ci/intent test -backend native stdlib/intentstd-0.1/tests/native
+        shell: bash
+        run: |
+          set +e
+          bash -e -o pipefail >/dev/null 2>&1 <<'INTENT_CI_PRIVATE_COMMAND'
+          ./.ci/intent test -backend native stdlib/intentstd-0.1/tests/native
+          INTENT_CI_PRIVATE_COMMAND
+          status=$?
+          set -e
+          if [ "$status" -ne 0 ]; then
+            echo '::error::Private validation failed; raw output withheld.'
+            exit 1
+          fi
+          echo 'PASS'
 
       - name: Run Iterable and collection tests with LLVM
         working-directory: intent-source
-        run: ./.ci/intent test -backend llvm -filter Iterable stdlib/intentstd-0.1/tests/native
+        shell: bash
+        run: |
+          set +e
+          bash -e -o pipefail >/dev/null 2>&1 <<'INTENT_CI_PRIVATE_COMMAND'
+          ./.ci/intent test -backend llvm -filter Iterable stdlib/intentstd-0.1/tests/native
+          INTENT_CI_PRIVATE_COMMAND
+          status=$?
+          set -e
+          if [ "$status" -ne 0 ]; then
+            echo '::error::Private validation failed; raw output withheld.'
+            exit 1
+          fi
+          echo 'PASS'
 
       - name: Cross-build Iterable tests for Windows with LLVM
         working-directory: intent-source
-        run: ./.ci/intent test -backend llvm -build-only -target windows-amd64 -filter Iterable stdlib/intentstd-0.1/tests/native
+        shell: bash
+        run: |
+          set +e
+          bash -e -o pipefail >/dev/null 2>&1 <<'INTENT_CI_PRIVATE_COMMAND'
+          ./.ci/intent test -backend llvm -build-only -target windows-amd64 -filter Iterable stdlib/intentstd-0.1/tests/native
+          INTENT_CI_PRIVATE_COMMAND
+          status=$?
+          set -e
+          if [ "$status" -ne 0 ]; then
+            echo '::error::Private validation failed; raw output withheld.'
+            exit 1
+          fi
+          echo 'PASS'
 
       - name: Run GraphTreeTest with LLVM
         working-directory: intent-source
-        run: ./.ci/intent test -backend llvm -filter GraphTreeTest stdlib/intentstd-0.1/tests/native
+        shell: bash
+        run: |
+          set +e
+          bash -e -o pipefail >/dev/null 2>&1 <<'INTENT_CI_PRIVATE_COMMAND'
+          ./.ci/intent test -backend llvm -filter GraphTreeTest stdlib/intentstd-0.1/tests/native
+          INTENT_CI_PRIVATE_COMMAND
+          status=$?
+          set -e
+          if [ "$status" -ne 0 ]; then
+            echo '::error::Private validation failed; raw output withheld.'
+            exit 1
+          fi
+          echo 'PASS'
 
       - name: Cross-build GraphTreeTest for Windows with LLVM
         working-directory: intent-source
-        run: ./.ci/intent test -backend llvm -build-only -target windows-amd64 -filter GraphTreeTest stdlib/intentstd-0.1/tests/native
+        shell: bash
+        run: |
+          set +e
+          bash -e -o pipefail >/dev/null 2>&1 <<'INTENT_CI_PRIVATE_COMMAND'
+          ./.ci/intent test -backend llvm -build-only -target windows-amd64 -filter GraphTreeTest stdlib/intentstd-0.1/tests/native
+          INTENT_CI_PRIVATE_COMMAND
+          status=$?
+          set -e
+          if [ "$status" -ne 0 ]; then
+            echo '::error::Private validation failed; raw output withheld.'
+            exit 1
+          fi
+          echo 'PASS'
 
       - name: Run GraphTreeDeclarationTest with LLVM
         working-directory: intent-source
-        run: ./.ci/intent test -backend llvm -filter GraphTreeDeclarationTest stdlib/intentstd-0.1/tests/native
+        shell: bash
+        run: |
+          set +e
+          bash -e -o pipefail >/dev/null 2>&1 <<'INTENT_CI_PRIVATE_COMMAND'
+          ./.ci/intent test -backend llvm -filter GraphTreeDeclarationTest stdlib/intentstd-0.1/tests/native
+          INTENT_CI_PRIVATE_COMMAND
+          status=$?
+          set -e
+          if [ "$status" -ne 0 ]; then
+            echo '::error::Private validation failed; raw output withheld.'
+            exit 1
+          fi
+          echo 'PASS'
 
       - name: Cross-build GraphTreeDeclarationTest for Windows with LLVM
         working-directory: intent-source
-        run: ./.ci/intent test -backend llvm -build-only -target windows-amd64 -filter GraphTreeDeclarationTest stdlib/intentstd-0.1/tests/native
+        shell: bash
+        run: |
+          set +e
+          bash -e -o pipefail >/dev/null 2>&1 <<'INTENT_CI_PRIVATE_COMMAND'
+          ./.ci/intent test -backend llvm -build-only -target windows-amd64 -filter GraphTreeDeclarationTest stdlib/intentstd-0.1/tests/native
+          INTENT_CI_PRIVATE_COMMAND
+          status=$?
+          set -e
+          if [ "$status" -ne 0 ]; then
+            echo '::error::Private validation failed; raw output withheld.'
+            exit 1
+          fi
+          echo 'PASS'
 
       - name: Run IDE web tests
         working-directory: intent-source
-        run: node --test tests/*.test.cjs
+        shell: bash
+        run: |
+          set +e
+          bash -e -o pipefail >/dev/null 2>&1 <<'INTENT_CI_PRIVATE_COMMAND'
+          node --test tests/*.test.cjs
+          INTENT_CI_PRIVATE_COMMAND
+          status=$?
+          set -e
+          if [ "$status" -ne 0 ]; then
+            echo '::error::Private validation failed; raw output withheld.'
+            exit 1
+          fi
+          echo 'PASS'
 
       - name: Check Runtime source and embedded objects
         working-directory: intent-source
-        run: go run ./tools/runtime-sync -check
+        shell: bash
+        run: |
+          set +e
+          bash -e -o pipefail >/dev/null 2>&1 <<'INTENT_CI_PRIVATE_COMMAND'
+          go run ./tools/runtime-sync -check
+          INTENT_CI_PRIVATE_COMMAND
+          status=$?
+          set -e
+          if [ "$status" -ne 0 ]; then
+            echo '::error::Private validation failed; raw output withheld.'
+            exit 1
+          fi
+          echo 'PASS'
 
   windows-compiler:
+    if: github.ref == 'refs/heads/main'
     name: Windows Native and LLVM PE tests
     runs-on: windows-latest
     timeout-minutes: 55
@@ -171,7 +357,7 @@ jobs:
         uses: actions/checkout@v7
         with:
           repository: jit-kaling/Intent
-          ref: ${{ inputs.ref || 'develop' }}
+          ref: ${{ inputs.ref }}
           token: ${{ steps.app-token.outputs.token }}
           persist-credentials: false
           path: intent-source
@@ -202,34 +388,88 @@ jobs:
 
       - name: Windows Native and LLVM PE execution
         working-directory: intent-source
-        run: go test ./internal/compiler -run "^(TestCompileLLVMWindowsExecutableLinksRuntimeAndProducesPE|TestNativeWindowsExecutableRuns)$" -count=1 -v
+        shell: pwsh
+        run: |
+          try {
+            & {
+              go test ./internal/compiler -run "^(TestCompileLLVMWindowsExecutableLinksRuntimeAndProducesPE|TestNativeWindowsExecutableRuns)$" -count=1 -v
+              if ($LASTEXITCODE -ne 0) { throw 'Private command failed' }
+            } *> $null
+            Write-Output 'PASS'
+          } catch {
+            Write-Output '::error::Private validation failed; raw output withheld.'
+            exit 1
+          }
 
       - name: Windows-target compiler tests
         working-directory: intent-source
-        run: go test ./internal/compiler -run "^(TestNativeBackendGlobalAndExceptionPELink|TestWindowsDivisionFailureRuntimeLinks|TestWindowsClassDescriptorAndMutableFieldCodegen|TestWindowsMethodsAndStackArgumentCodegen|TestHostAPIsWindowsCrossBuild|TestEmitLLVMIRWindowsClassAndArrayCOFFCanBeCompiledByClang|TestLLVMExceptionPropagationCatchAndConversion|TestLLVMConditionalThrowAndUnhandledPropagation|TestWindowsGlobalExceptionFallbackRunsBothBackends|TestPE|TestCheckModuleWithoutEntry)$" -count=1 -v
+        shell: pwsh
+        run: |
+          try {
+            & {
+              go test ./internal/compiler -run "^(TestNativeBackendGlobalAndExceptionPELink|TestWindowsDivisionFailureRuntimeLinks|TestWindowsClassDescriptorAndMutableFieldCodegen|TestWindowsMethodsAndStackArgumentCodegen|TestHostAPIsWindowsCrossBuild|TestEmitLLVMIRWindowsClassAndArrayCOFFCanBeCompiledByClang|TestLLVMExceptionPropagationCatchAndConversion|TestLLVMConditionalThrowAndUnhandledPropagation|TestWindowsGlobalExceptionFallbackRunsBothBackends|TestPE|TestCheckModuleWithoutEntry)$" -count=1 -v
+              if ($LASTEXITCODE -ne 0) { throw 'Private command failed' }
+            } *> $null
+            Write-Output 'PASS'
+          } catch {
+            Write-Output '::error::Private validation failed; raw output withheld.'
+            exit 1
+          }
 
       - name: Platform-independent project tests
         shell: pwsh
         working-directory: intent-source
         run: |
-          $packages = go list ./... | Where-Object { $_ -ne "intentnative/internal/compiler" }
-          if ($LASTEXITCODE -ne 0) {
-            exit $LASTEXITCODE
+          try {
+            & {
+              $packages = go list ./... | Where-Object { $_ -ne "intentnative/internal/compiler" }
+              if ($LASTEXITCODE -ne 0) {
+                throw 'Private command failed'
+              }
+              if (-not $packages) {
+                throw "No platform-independent Go packages were selected."
+              }
+              go test $packages -count=1
+              if ($LASTEXITCODE -ne 0) { throw 'Private command failed' }
+            } *> $null
+            Write-Output 'PASS'
+          } catch {
+            Write-Output '::error::Private validation failed; raw output withheld.'
+            exit 1
           }
-          if (-not $packages) {
-            throw "No platform-independent Go packages were selected."
-          }
-          go test $packages -count=1
 
       - name: Static analysis
         working-directory: intent-source
-        run: go vet -unsafeptr=false ./...
+        shell: pwsh
+        run: |
+          try {
+            & {
+              go vet -unsafeptr=false ./...
+              if ($LASTEXITCODE -ne 0) { throw 'Private command failed' }
+            } *> $null
+            Write-Output 'PASS'
+          } catch {
+            Write-Output '::error::Private validation failed; raw output withheld.'
+            exit 1
+          }
 
       - name: Architecture guard
         working-directory: intent-source
-        run: go run ./tools/architectureguard
+        shell: pwsh
+        run: |
+          try {
+            & {
+              go run ./tools/architectureguard
+              if ($LASTEXITCODE -ne 0) { throw 'Private command failed' }
+            } *> $null
+            Write-Output 'PASS'
+          } catch {
+            Write-Output '::error::Private validation failed; raw output withheld.'
+            exit 1
+          }
 
   a01-stage0:
+    if: github.ref == 'refs/heads/main'
     name: A01 self-hosting Stage 0 regression
     runs-on: ubuntu-latest
     timeout-minutes: 40
@@ -248,7 +488,7 @@ jobs:
         uses: actions/checkout@v7
         with:
           repository: jit-kaling/Intent
-          ref: ${{ inputs.ref || 'develop' }}
+          ref: ${{ inputs.ref }}
           token: ${{ steps.app-token.outputs.token }}
           persist-credentials: false
           path: intent-source
@@ -267,20 +507,80 @@ jobs:
 
       - name: Test host compiler
         working-directory: intent-source
-        run: go test ./... -count=1 -timeout=150s
+        shell: bash
+        run: |
+          set +e
+          bash -e -o pipefail >/dev/null 2>&1 <<'INTENT_CI_PRIVATE_COMMAND'
+          go test ./... -count=1 -timeout=150s
+          INTENT_CI_PRIVATE_COMMAND
+          status=$?
+          set -e
+          if [ "$status" -ne 0 ]; then
+            echo '::error::Private validation failed; raw output withheld.'
+            exit 1
+          fi
+          echo 'PASS'
 
       - name: Vet host compiler
         working-directory: intent-source
-        run: go vet ./...
+        shell: bash
+        run: |
+          set +e
+          bash -e -o pipefail >/dev/null 2>&1 <<'INTENT_CI_PRIVATE_COMMAND'
+          go vet ./...
+          INTENT_CI_PRIVATE_COMMAND
+          status=$?
+          set -e
+          if [ "$status" -ne 0 ]; then
+            echo '::error::Private validation failed; raw output withheld.'
+            exit 1
+          fi
+          echo 'PASS'
 
       - name: Check architecture boundaries
         working-directory: intent-source
-        run: go run ./tools/architectureguard
+        shell: bash
+        run: |
+          set +e
+          bash -e -o pipefail >/dev/null 2>&1 <<'INTENT_CI_PRIVATE_COMMAND'
+          go run ./tools/architectureguard
+          INTENT_CI_PRIVATE_COMMAND
+          status=$?
+          set -e
+          if [ "$status" -ne 0 ]; then
+            echo '::error::Private validation failed; raw output withheld.'
+            exit 1
+          fi
+          echo 'PASS'
 
       - name: Build host CLI
         working-directory: intent-source
-        run: go build -trimpath -o "$RUNNER_TEMP/intent" ./cmd/intent
+        shell: bash
+        run: |
+          set +e
+          bash -e -o pipefail >/dev/null 2>&1 <<'INTENT_CI_PRIVATE_COMMAND'
+          go build -trimpath -o "$RUNNER_TEMP/intent" ./cmd/intent
+          INTENT_CI_PRIVATE_COMMAND
+          status=$?
+          set -e
+          if [ "$status" -ne 0 ]; then
+            echo '::error::Private validation failed; raw output withheld.'
+            exit 1
+          fi
+          echo 'PASS'
 
       - name: Run A01 Stage 0 regression suite
         working-directory: intent-source
-        run: bash experiments/A01/Project/tests/stage0-smoke.sh "$RUNNER_TEMP/intent" "$GITHUB_WORKSPACE/intent-source"
+        shell: bash
+        run: |
+          set +e
+          bash -e -o pipefail >/dev/null 2>&1 <<'INTENT_CI_PRIVATE_COMMAND'
+          bash experiments/A01/Project/tests/stage0-smoke.sh "$RUNNER_TEMP/intent" "$GITHUB_WORKSPACE/intent-source"
+          INTENT_CI_PRIVATE_COMMAND
+          status=$?
+          set -e
+          if [ "$status" -ne 0 ]; then
+            echo '::error::Private validation failed; raw output withheld.'
+            exit 1
+          fi
+          echo 'PASS'
