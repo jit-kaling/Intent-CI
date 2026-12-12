@@ -17,10 +17,10 @@ Public CI infrastructure for the private Intent programming-language repository.
 - [x] Private source checkout succeeded on Ubuntu and Windows using a short-lived, read-only installation token.
 - [x] Full validation workflow added: Linux compiler / IntentStd / LLVM / IDE, Windows Native / LLVM PE, and A01 Stage 0.
 - [x] First full validation passed on Linux, Windows, and A01 Stage 0.
-- [x] Automatic dispatcher workflow added to Intent main/develop and active work/a01 branches.
-- [ ] Create and install the separate Intent-CI Dispatcher App.
-- [ ] Add dispatcher Client ID and private key to Intent Actions.
-- [ ] Verify an automatic dispatch from Intent to Intent-CI.
+- [x] Single-App polling workflow added to Intent-CI.
+- [x] First polling run successfully dispatched three validations.
+- [x] Retired the private-runner dispatcher from the 16 branches where it was installed.
+- [ ] Confirm recurring scheduled polling and the new validation runs.
 
 Private checkout verification: https://github.com/jit-kaling/Intent-CI/actions/runs/49008823937
 
@@ -36,55 +36,23 @@ The workflow runs three independent jobs:
 - **Windows compiler:** Native / LLVM PE execution, Windows-target compiler tests, platform-independent Go tests, static analysis, and architecture guard.
 - **A01 Stage 0:** host compiler tests and the self-hosting regression smoke suite.
 
-The workflow is manual-only for arbitrary source refs. A push to `main` that changes this workflow file also runs the validation suite. Public pull requests do not receive the private-source credential.
+Full validation accepts manual requests or requests from the polling workflow. Use a trusted source revision. The public CI main branch is the only intended execution entry point.
 
-## Automatic cross-repository dispatch
+## Automatic source polling (single App)
 
-The private `Intent` repository now contains `.github/workflows/dispatch-intent-ci.yml` on `main`, `develop`, the active `work/*` branches, and the current `a01/*` branch.
+[Detect Intent Updates](https://github.com/jit-kaling/Intent-CI/actions/workflows/poll-intent.yml) runs every five minutes (minute 3, 8, 13, etc.), on manual dispatch, and when the polling workflow changes on main.
 
-It dispatches the exact source commit SHA to `full-validation.yml` in this public repository:
+The existing Source Reader App queries the private repository's branch heads with Contents: Read. The public repository's own temporary GITHUB_TOKEN (Actions: Write, confined to the polling workflow) dispatches full validation using exact source commit SHAs.
 
-- Pushes to `main`, `develop`, `work/**`, and `a01/**`.
-- Pull requests targeting `main` or `develop` (opened, reopened, marked ready, and updated).
-- Same-repository pull requests only; fork pull requests are skipped because they do not receive the dispatcher credential.
-- Pull request dispatch uses `pull_request_target`, but the workflow never checks out or executes pull-request code. It only reads the event's branch, PR number, and head SHA before dispatching the validation workflow.
+- Monitors main, develop, and work/, feature/, fix/, a01/, and docs/ branches; excludes the retired runner probe branch.
+- Prioritizes integration branches and current language-stabilization branches.
+- Deduplicates commit SHAs against recent validation history (up to 1,000 runs) and limits concurrent validation workflows to three per polling cycle.
+- A failed revision can be retried manually; a newer head is evaluated automatically.
+- Intermediate commits between polls may be skipped. Scheduled events may be delayed or disabled by GitHub after 60 days of public-repository inactivity.
+- No second App, private-repository runner, or additional credential is required for polling.
+- Native GitHub PR checks/status reporting and private diagnostic delivery are not yet integrated.
 
-A separate GitHub App is required so the existing read-only source-reader App does not gain workflow-write permissions.
-
-### 1. Register the dispatcher GitHub App
-
-Create a second GitHub App named `Intent-CI Dispatcher`:
-
-- Homepage URL: `https://github.com/jit-kaling/Intent-CI`
-- Webhook: disabled
-- Repository permissions:
-  - Actions: **Read and write**
-  - All other permissions: **No access** (Metadata read is required/default)
-- Installation target: **Only on this account**
-
-### 2. Install it on Intent-CI only
-
-Install the dispatcher App on `jit-kaling` and choose **Only select repositories**. Select only `Intent-CI`; do not select the private `Intent` repository.
-
-### 3. Store its credentials in the private Intent repository
-
-Open [Intent Actions Variables](https://github.com/jit-kaling/Intent/settings/variables/actions) and add:
-
-- Variable: `INTENT_CI_DISPATCH_APP_CLIENT_ID`
-- Value: the dispatcher App's Client ID
-
-Open [Intent Actions Secrets](https://github.com/jit-kaling/Intent/settings/secrets/actions) and add:
-
-- Secret: `INTENT_CI_DISPATCH_APP_PRIVATE_KEY`
-- Value: the complete contents of the dispatcher App's PEM private-key file
-
-The dispatcher App is installed only on `Intent-CI` and cannot read or modify the private source repository. Its short-lived token is restricted to `Intent-CI` and Actions: write. The existing source-reader App remains restricted to reading `Intent`.
-
-### 4. Verify the first dispatch
-
-After configuring the variable and secret, open [Dispatch Intent-CI](https://github.com/jit-kaling/Intent/actions/workflows/dispatch-intent-ci.yml), select the `main` branch, and run it with ref `develop`.
-
-Then verify that a new `Intent Full Validation` run appears in this repository and checks out the requested Intent commit SHA.
+First successful polling run: https://github.com/jit-kaling/Intent-CI/actions/runs/49025958622
 
 ## One-time GitHub App authorization
 
@@ -143,7 +111,9 @@ The workflow uses `actions/create-github-app-token@v3`, scopes the installation 
 
 ## Security rules
 
-- Private-source checkout is manual-only; it is not triggered by public pull requests or arbitrary pushes.
+- Private-source checkout is initiated by trusted main-branch workflows; no public pull-request trigger is configured.
+- Public run metadata includes source commit SHA and test step names. Normal test command output is suppressed; private diagnostic delivery is not implemented. This is not a guarantee against malicious source code or third-party actions disclosing data.
+- Do not grant untrusted contributors write access to source branches or CI workflow definitions.
 - Install the App on only the private `Intent` repository.
 - Grant only `Contents: Read` (plus GitHub's required Metadata read permission).
 - Do not upload private source as an Actions artifact or publish build outputs containing source.
