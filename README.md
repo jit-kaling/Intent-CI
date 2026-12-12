@@ -16,11 +16,11 @@ Public CI infrastructure for the private Intent programming-language repository.
 - [x] GitHub App installed with access restricted to `jit-kaling/Intent`.
 - [x] Private source checkout succeeded on Ubuntu and Windows using a short-lived, read-only installation token.
 - [x] Full validation workflow added: Linux compiler / IntentStd / LLVM / IDE, Windows Native / LLVM PE, and A01 Stage 0.
-- [ ] Review and resolve any failures from the first full validation run.
+- [x] First full validation passed on Linux, Windows, and A01 Stage 0.
 
 Private checkout verification: https://github.com/jit-kaling/Intent-CI/actions/runs/49008823937
 
-Full validation: https://github.com/jit-kaling/Intent-CI/actions/runs/49009356268
+Full validation (all 3 jobs passed): https://github.com/jit-kaling/Intent-CI/actions/runs/49009356268
 
 ## Running CI
 
