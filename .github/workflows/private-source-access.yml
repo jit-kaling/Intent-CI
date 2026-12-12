@@ -9,7 +9,8 @@ on:
         default: develop
         type: string
 
-permissions: {}
+permissions:
+  contents: read
 
 jobs:
   checkout-private-source:
@@ -23,15 +24,27 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 10
     steps:
+      - name: Create a short-lived read-only GitHub App token
+        id: app-token
+        uses: actions/create-github-app-token@v3
+        with:
+          client-id: ${{ vars.INTENT_CI_APP_CLIENT_ID }}
+          private-key: ${{ secrets.INTENT_CI_APP_PRIVATE_KEY }}
+          owner: jit-kaling
+          repositories: Intent
+          permission-contents: read
+
       - name: Check out private Intent source
         uses: actions/checkout@v7
         with:
           repository: jit-kaling/Intent
           ref: ${{ inputs.ref }}
-          ssh-key: ${{ secrets.INTENT_READONLY_SSH_KEY }}
+          token: ${{ steps.app-token.outputs.token }}
           persist-credentials: false
           path: intent-source
+
       - name: Verify checkout without printing source
+        working-directory: intent-source
         run: |
-          git -C intent-source rev-parse --verify HEAD
+          git rev-parse --verify HEAD
           echo "PRIVATE_SOURCE_CHECKOUT_OK"
