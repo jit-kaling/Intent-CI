@@ -1,0 +1,84 @@
+name: Detect Intent Updates
+
+on:
+  schedule:
+    - cron: '3/5 * * * *'
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [.github/workflows/poll-intent.yml]
+
+permissions:
+  actions: write
+
+concurrency:
+  group: intent-source-poll
+  cancel-in-progress: false
+
+jobs:
+  detect:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Read-only source authorization
+        id: reader
+        uses: actions/create-github-app-token@v3
+        with:
+          client-id: ${{ vars.INTENT_CI_APP_CLIENT_ID }}
+          private-key: ${{ secrets.INTENT_CI_APP_PRIVATE_KEY }}
+          owner: jit-kaling
+          repositories: Intent
+          permission-contents: read
+
+      - name: Detect new source revisions and queue validation
+        uses: actions/github-script@v8
+        env:
+          SOURCE_TOKEN: ${{ steps.reader.outputs.token }}
+        with:
+          github-token: ${{ github.token }}
+          script: |
+            try {
+              const source = new Map();
+              for (let page = 1; page <= 20; page++) {
+                const response = await fetch(`https://api.github.com/repos/jit-kaling/Intent/branches?per_page=100&page=${page}`, {
+                  headers: { Authorization: `Bearer ${process.env.SOURCE_TOKEN}`, Accept: 'application/vnd.github+json' },
+                });
+                if (!response.ok) throw new Error('source branch query failed');
+                const branches = await response.json();
+                for (const b of branches) {
+                  if (/^[0-9a-f]{40}$/.test(b.commit.sha)) source.set(b.name, b.commit.sha);
+                }
+                if (branches.length < 100) break;
+                if (page === 20) throw new Error('branch page limit');
+              }
+              // Main integration branches first; include current development branches.
+              const priority = ['develop', 'main', 'work/language-stabilization-t1-nullable-iterable', 'work/language-stabilization-p1-docs'];
+              const watched = [...priority, ...[...source.keys()].filter(n => /^(work|feature|fix|a01|docs)\//.test(n) && n !== 'work/runner-allocation-probe').sort()];
+              const revisions = [...new Set(watched.map(n => source.get(n)).filter(Boolean))];
+              const {owner, repo} = context.repo;
+              const history = new Set();
+              let active = 0;
+              for (let page = 1; page <= 10; page++) {
+                const {data} = await github.rest.actions.listWorkflowRuns({owner, repo, workflow_id: 'full-validation.yml', per_page: 100, page});
+                for (const run of data.workflow_runs) {
+                  if (run.status !== 'completed') active++;
+                  const m = /^Intent validation · ([0-9a-f]{40})$/.exec(run.display_title || '');
+                  if (m && !['cancelled','skipped','stale','action_required'].includes(run.conclusion)) history.add(m[1]);
+                }
+                if (data.workflow_runs.length < 100) break;
+              }
+              let capacity = Math.max(0, 3 - active);
+              let queued = 0;
+              for (const sha of revisions) {
+                if (!capacity) break;
+                if (history.has(sha)) continue;
+                await github.rest.actions.createWorkflowDispatch({owner, repo, workflow_id: 'full-validation.yml', ref: 'main', inputs: {ref: sha}});
+                history.add(sha);
+                capacity--;
+                queued++;
+              }
+              core.info(`Detected ${revisions.length} distinct watched revisions; queued ${queued} validation runs.`);
+            } catch {
+              core.setFailed('Source polling or CI dispatch failed; private API details withheld.');
+            }
