@@ -468,6 +468,99 @@ jobs:
             exit 1
           }
 
+
+      - name: Build and encrypt private Intent IDE package
+        working-directory: intent-source
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $versionText = Get-Content "internal/version/version.go" -Raw
+          $match = [regex]::Match($versionText, 'Version\\s*=\\s*"([^"]+)"')
+          if (-not $match.Success) { throw "Cannot determine Intent IDE version." }
+          $version = $match.Groups[1].Value
+          if ($version -ne "0.9.4-dev.6") {
+            Write-Output "IDE package build skipped for version $version."
+            exit 0
+          }
+
+          $sourceCommit = (git rev-parse HEAD).Trim()
+          $sourceZip = Join-Path $env:RUNNER_TEMP ("IntentIDE_" + $version + "_Source.zip")
+          git archive --format=zip --output="$sourceZip" HEAD
+          if ($LASTEXITCODE -ne 0) { throw "Source archive creation failed." }
+
+          cmd /c build.cmd
+          if ($LASTEXITCODE -ne 0) { throw "IDE Windows package build failed." }
+          $ideExe = Join-Path (Get-Location) ("IntentIDE_" + $version + ".exe")
+          if (-not (Test-Path -LiteralPath $ideExe -PathType Leaf)) { throw "IDE executable missing." }
+
+          $packageDir = Join-Path $env:RUNNER_TEMP ("IntentIDE_" + $version + "_Package")
+          New-Item -ItemType Directory -Force -Path $packageDir | Out-Null
+          Copy-Item -LiteralPath $ideExe -Destination $packageDir
+          Copy-Item -LiteralPath $sourceZip -Destination $packageDir
+          @(
+            "Intent IDE version: $version"
+            "Source ref: ${{ inputs.ref }}"
+            "Source commit: $sourceCommit"
+            "Built by: Intent-CI Windows hosted runner"
+          ) | Set-Content -LiteralPath (Join-Path $packageDir "BUILD_INFO.txt") -Encoding UTF8
+          $sumLines = @()
+          foreach ($file in @($ideExe, $sourceZip)) {
+            $sum = Get-FileHash -LiteralPath $file -Algorithm SHA256
+            $sumLines += "$($sum.Hash.ToLower())  $([IO.Path]::GetFileName($file))"
+          }
+          $sumLines | Set-Content -LiteralPath (Join-Path $packageDir "SHA256SUMS.txt") -Encoding ASCII
+          $packageZip = Join-Path $env:RUNNER_TEMP ("IntentIDE_" + $version + "_Windows_x64_Package.zip")
+          Compress-Archive -Path (Join-Path $packageDir "*") -DestinationPath $packageZip -CompressionLevel Optimal -Force
+
+          $publicPem = @'
+          -----BEGIN PUBLIC KEY-----
+          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAnBnl1kO7G1gDBzmL/3Ka
+          N42jRarklAWFa8rpD9hUUDVO7vhcnyDUN4qPlqQP6vf8nv0qRo/oLRp1KAg/W4Tc
+          Wv6tiRVxmde4gg6CuCYJEIeYHfLf1ccIMutowPhUQSvyMEOl8grefHXyd4GPl2nX
+          TMUmMoGF96eRf5J+AmO7UCN5SBLx09PUFbb2DNBZnHZTslTaczpKgxO4IOnycWes
+          8HnhhwTef7JfJVHGfs+BuyukZM37IwTlKB6IwXoIKXC0wNzAkOqw+d0DQZQBIZKO
+          qDqRERYyCo3dMxmEXEBFGOohduZEBDgqTPAZr1iWFQByDcTuFGDaUNGwFIfnLhlC
+          DjrBXp6SMKZH/4at1TgqpZ3h/sc5SNFbZDd+0fp8syFH+hAyaef5nWxvi1mlRBox
+          dDiNJZtzQq7YUu3ZCQyLfr0WmHGRi6A8GLJT9lYz2Tc9mu1NWQRn6xHYW/dj0zRO
+          N5VygSxKaccXG8Vj0efcPYmTkO2lOhakZK3h9BanTTBFAgMBAAE=
+          -----END PUBLIC KEY-----
+          '@
+          $rsa = [System.Security.Cryptography.RSA]::Create()
+          $rsa.ImportFromPem($publicPem)
+          $aesKey = [byte[]]::new(32)
+          $nonce = [byte[]]::new(12)
+          [System.Security.Cryptography.RandomNumberGenerator]::Fill($aesKey)
+          [System.Security.Cryptography.RandomNumberGenerator]::Fill($nonce)
+          $plain = [IO.File]::ReadAllBytes($packageZip)
+          $cipher = [byte[]]::new($plain.Length)
+          $tag = [byte[]]::new(16)
+          $aad = [Text.Encoding]::UTF8.GetBytes("IntentIDE_" + $version + "_Windows_x64_Package")
+          $gcm = [System.Security.Cryptography.AesGcm]::new($aesKey, 16)
+          $gcm.Encrypt($nonce, $plain, $cipher, $tag, $aad)
+          $wrappedKey = $rsa.Encrypt($aesKey, [System.Security.Cryptography.RSAEncryptionPadding]::OaepSHA256)
+
+          $stream = New-Object IO.MemoryStream
+          $stream.Write($nonce, 0, $nonce.Length)
+          $keyLength = [BitConverter]::GetBytes([int]$wrappedKey.Length)
+          $stream.Write($keyLength, 0, $keyLength.Length)
+          $stream.Write($wrappedKey, 0, $wrappedKey.Length)
+          $stream.Write($tag, 0, $tag.Length)
+          $stream.Write($cipher, 0, $cipher.Length)
+          $encryptedPath = Join-Path $env:RUNNER_TEMP ("IntentIDE_" + $version + "_Windows_x64_Package.zip.enc")
+          [IO.File]::WriteAllBytes($encryptedPath, $stream.ToArray())
+          $stream.Dispose()
+          $gcm.Dispose()
+          $rsa.Dispose()
+          Write-Output "Encrypted private package ready: $([IO.Path]::GetFileName($encryptedPath))"
+
+      - name: Upload encrypted private IDE package
+        uses: actions/upload-artifact@v4
+        with:
+          name: IntentIDE_0.9.4-dev.6_Windows_x64_Encrypted_Package
+          path: ${{ runner.temp }}/IntentIDE_0.9.4-dev.6_Windows_x64_Package.zip.enc
+          if-no-files-found: error
+          retention-days: 1
+
   a01-stage0:
     if: github.ref == 'refs/heads/main'
     name: A01 self-hosting Stage 0 regression
