@@ -112,6 +112,22 @@ jobs:
           fi
           echo 'PASS'
 
+      - name: Run IDE web tests
+        working-directory: intent-source
+        shell: bash
+        run: |
+          set +e
+          bash -e -o pipefail >/dev/null 2>&1 <<'INTENT_CI_PRIVATE_COMMAND'
+          node --test tests/*.test.cjs
+          INTENT_CI_PRIVATE_COMMAND
+          status=$?
+          set -e
+          if [ "$status" -ne 0 ]; then
+            echo '::error::Private validation failed; raw output withheld.'
+            exit 1
+          fi
+          echo 'PASS'
+
       - name: Static analysis
         working-directory: intent-source
         shell: bash
@@ -296,22 +312,6 @@ jobs:
           set +e
           bash -e -o pipefail >/dev/null 2>&1 <<'INTENT_CI_PRIVATE_COMMAND'
           ./.ci/intent test -backend llvm -build-only -target windows-amd64 -filter GraphTreeDeclarationTest stdlib/intentstd-0.1/tests/native
-          INTENT_CI_PRIVATE_COMMAND
-          status=$?
-          set -e
-          if [ "$status" -ne 0 ]; then
-            echo '::error::Private validation failed; raw output withheld.'
-            exit 1
-          fi
-          echo 'PASS'
-
-      - name: Run IDE web tests
-        working-directory: intent-source
-        shell: bash
-        run: |
-          set +e
-          bash -e -o pipefail >/dev/null 2>&1 <<'INTENT_CI_PRIVATE_COMMAND'
-          node --test tests/*.test.cjs
           INTENT_CI_PRIVATE_COMMAND
           status=$?
           set -e
