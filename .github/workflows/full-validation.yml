@@ -475,7 +475,7 @@ jobs:
         run: |
           $ErrorActionPreference = "Stop"
           $versionText = Get-Content "internal/version/version.go" -Raw
-          $match = [regex]::Match($versionText, 'Version\\s*=\\s*"([^"]+)"')
+          $match = [regex]::Match($versionText, 'Version\s*=\s*"([^"]+)"')
           if (-not $match.Success) { throw "Cannot determine Intent IDE version." }
           $version = $match.Groups[1].Value
           if ($version -ne "0.9.4-dev.6") {
