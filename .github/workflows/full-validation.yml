@@ -117,13 +117,13 @@ jobs:
         shell: bash
         run: |
           set +e
-          bash -e -o pipefail >/dev/null 2>&1 <<'INTENT_CI_PRIVATE_COMMAND'
-          node --test tests/*.test.cjs
-          INTENT_CI_PRIVATE_COMMAND
+          node --test --test-reporter=tap tests/*.test.cjs > "$RUNNER_TEMP/intent-web-tests.tap" 2>&1
           status=$?
           set -e
           if [ "$status" -ne 0 ]; then
-            echo '::error::Private validation failed; raw output withheld.'
+            echo 'Failed IDE test cases (names only):'
+            grep -E '^(not ok |# Subtest:|# fail )' "$RUNNER_TEMP/intent-web-tests.tap" | tail -40 || true
+            echo '::error::Private IDE validation failed; source output withheld.'
             exit 1
           fi
           echo 'PASS'
@@ -470,6 +470,7 @@ jobs:
 
 
       - name: Build and encrypt private Intent IDE package
+        id: package
         working-directory: intent-source
         shell: pwsh
         run: |
@@ -478,10 +479,12 @@ jobs:
           $match = [regex]::Match($versionText, 'Version\s*=\s*"([^"]+)"')
           if (-not $match.Success) { throw "Cannot determine Intent IDE version." }
           $version = $match.Groups[1].Value
+          "package-built=false" | Add-Content -Path $env:GITHUB_OUTPUT
           if ($version -ne "0.9.4-dev.6") {
             Write-Output "IDE package build skipped for version $version."
             exit 0
           }
+          "package-built=true" | Add-Content -Path $env:GITHUB_OUTPUT
 
           $sourceCommit = (git rev-parse HEAD).Trim()
           $sourceZip = Join-Path $env:RUNNER_TEMP ("IntentIDE_" + $version + "_Source.zip")
@@ -554,6 +557,7 @@ jobs:
           Write-Output "Encrypted private package ready: $([IO.Path]::GetFileName($encryptedPath))"
 
       - name: Upload encrypted private IDE package
+        if: steps.package.outputs.package-built == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: IntentIDE_0.9.4-dev.6_Windows_x64_Encrypted_Package
