@@ -53,7 +53,7 @@ jobs:
                 if (page === 20) throw new Error('branch page limit');
               }
               // Main integration branches first; include current development branches.
-              const priority = ['develop', 'main', 'work/language-stabilization-t1-nullable-iterable', 'work/language-stabilization-p1-docs'];
+              const priority = ['work/ide-current-page-dependency-graph', 'develop', 'main', 'work/language-stabilization-t1-nullable-iterable', 'work/language-stabilization-p1-docs'];
               const watched = [...priority, ...[...source.keys()].filter(n => /^(work|feature|fix|a01|docs)\//.test(n) && n !== 'work/runner-allocation-probe').sort()];
               const revisions = [...new Set(watched.map(n => source.get(n)).filter(Boolean))];
               const {owner, repo} = context.repo;
